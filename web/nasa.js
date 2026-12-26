@@ -1,0 +1,12 @@
+/* Every run in Tables I to III of NASA TM 100492. freq: measured vibration frequencies in Hz, in mode order (bending, twist, second bending, second twist).
+   rho in slugs per cubic foot, V in feet per second, omega in radians per second. */
+(function (root) {
+  const W = (set, span, slugs, a, c, b, d) => ({ set, span, slugs, freq: [a, b, c, d] });     // the table lists bending 1, bending 2, twist 1, twist 2
+  const wings = { "S1.25": W("solid", 1.25, .02298, 30.4, 146, 99.1, 243), S1: W("solid", 2.5, .14347, 14.6, 67.3, 47.7, 117), S2: W("solid", 2.5, .14658, 14.1, 69.3, 50.7, 127.1), W1: W("weakened", 2.5, .13758, 9.7, 47, 35, 89.5), W2: W("weakened", 2.5, .13665, 10.1, 49, 33.8, 89), W3: W("weakened", 2.5, .12764, 9.6, 50.7, 38.1, 98.5), W4: W("weakened", 2.5, .12764, 9.7, 51, 38, 98.5), W5: W("weakened", 2.5, .12143, 9.8, 54.2, 39.2, 96.5), W6: W("weakened", 2.5, .12826, 10, 51.2, 38.9, 98.5), "S3.75": W("solid", 3.75, .51304, 8.6, 40.9, 32.3, 79.7), sting: W("solid", 1.167, .01899, 31.2, 143, 97, 251) };
+  const r = (wing, gas, M, rho, V, omega, note) => ({ wing, gas, M, rho, V, omega, note });
+  const runs = [r("S1.25", "air", .48, .00208, 540.83, null, "none"), r("S1.25", "air", .47, .00209, 530.05, null, "none"), r("S1", "air", .451, .00216, 507.8, 194.1), r("S1", "air", .463, .00209, 522.9, 192.2),
+    r("W1", "air", .85, .000155, 977.8, 94.2), r("W1", "air", .87, .000155, 933.5, 96.7), r("W2", "air", .834, .000206, 901.1, 107.4), r("W3", "air", .901, .000193, 973.4, 101.1), r("W3", "air", .678, .000404, 759.1, 113), r("W3", "air", .499, .00083, 565.8, 128.1), r("W3", "air", .954, .000123, 1008.4, 91.1), r("W3", "air", .96, .000123, 1013.8, 87.3), r("W3", "air", .957, .000123, 1020.2, 87.9), r("W3", "air", 1.072, .000107, 1131, 86.7), r("W3", "air", 1.141, .000152, 1195.3, 109.9), r("W4", "air", .338, .00221, 383.4, 137.5),
+    r("S3.75", "air", .496, .00194, 569, 125.6), r("sting", "air", .466, .00199, 529, 409.9, "sting"), r("sting", "air", .458, .00202, 524.5, 408.2, "sting"),
+    r("S2", "freon", 1.02, .00267, 516.5, 165.2), r("S2", "freon", .96, .00312, 482.8, 169.6), r("S2", "freon", .92, .00343, 464.1, 172.1), r("S2", "freon", .87, .00377, 441.1, 169.6), r("W5", "freon", 1, .000787, 507.3, 101.7), r("W5", "freon", .92, .00107, 467.4, 113), r("W6", "freon", .74, .00228, 372, 136.9), r("W6", "freon", .73, .0023, 366.8, 129.4)];
+  root.NASA = { wings, runs }; if (typeof module !== "undefined") module.exports = root.NASA;
+})(typeof window === "undefined" ? globalThis : window);
