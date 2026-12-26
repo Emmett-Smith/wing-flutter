@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fly it till it breaks: wing flutter in 3D</title>
+<meta name="description" content="Speed up a wing until the air shakes it apart. Airflow, vibration and flutter math from scratch, checked against 19 NASA wind tunnel runs.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section id="stage">
+  <canvas id="gl" tabindex="0" aria-label="3D view of a wing in moving air. Drag or use arrow keys to turn."></canvas>
+  <div id="panel">
+    <h1>Fly it till it breaks</h1>
+    <div id="mode" class="seg" role="group" aria-label="What to do"><button data-m="free" aria-pressed="true">Your wing</button><button data-m="nasa" aria-pressed="false">NASA's runs</button></div>
+    <p id="say" role="status"></p>
+    <label class="big">Airspeed <output id="vo"></output><input id="v" type="range" min="60" max="700" step="1"></label>
+    <div id="free">
+      <label>Altitude <output id="ho"></output><input id="h" type="range" min="0" max="60000" step="1000" value="10000"></label>
+      <label>Twist stiffness <output id="ko"></output><input id="k" type="range" min="50" max="200" step="5" value="100"></label>
+      <div class="lab">Weight on the tip</div>
+      <div id="tip" class="seg" role="group" aria-label="Weight on the tip"><button data-t="none" aria-pressed="true">None</button><button data-t="0" aria-pressed="false">Front</button><button data-t="1" aria-pressed="false">Back</button></div>
+    </div>
+    <div id="nasa" hidden><label>Wind tunnel run <select id="run"></select></label><dl id="cmp"><div><dt>NASA measured</dt><dd id="nm"></dd></div><div class="p"><dt>This predicts</dt><dd id="np"></dd></div><div><dt>Off by</dt><dd id="nd"></dd></div></dl></div>
+    <div class="row"><button id="go" class="main">Speed up until it breaks</button><button id="tap">Tap the wing</button></div>
+    <label class="check"><input id="heat" type="checkbox"> Show where the air feeds the shaking</label>
+    <p id="key" hidden><b class="hot">Red</b> pushes the shake along. <b class="cold">Blue</b> holds it back.</p>
+  </div>
+  <figure id="chart"><figcaption>Does a shake die out or grow?</figcaption><canvas id="damp" aria-hidden="true"></canvas></figure>
+  <p id="slow">Slowed down 12 times. Bending drawn at true size.</p>
+</section>
+<main id="story"></main>
+<script src="three.js"></script><script src="modes.js"></script><script src="aero.js"></script><script src="nasa.js"></script><script src="results.js"></script>
+<script src="dlm.js"></script><script src="flutter.js"></script><script src="live.js"></script><script src="scene.js"></script><script src="view.js"></script><script src="story.js"></script>
+</body>
+</html>

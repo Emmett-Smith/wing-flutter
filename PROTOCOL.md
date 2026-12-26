@@ -15,3 +15,9 @@ Written Dec 26, 2026, before this code had computed any flutter speed. I had see
 - Nothing is tuned to the measured flutter speeds. If a bug fix changes the results, the before and after both get reported.
 
 **Score.** Predicted speed over measured speed, typical and worst error, and the same for flutter frequency. The comparison is NASA's own 1963 calculation, stated as within about 6%.
+
+## Notes added after scoring
+
+- The plan says the tunnel tests were in 1961. The report only gives a 1963 publication date, so the README uses that.
+- At Mach 0.85, NASA's printed speed (977.8 ft/s) and printed pressure (64.2 lb/sq ft) disagree. The pressure implies 910 ft/s. The score uses the printed speed (9% off). Against 910 it would be 17% off.
+- The live 3D view uses a fitted version of the airflow that is within 2.5% of the scored solver. The score never uses it.
