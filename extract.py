@@ -1,51 +1,87 @@
-"""Pull the mode shapes out of the scanned NASA report's text layer, and repair reading errors using neighbours.
-Joints form an 11 x 11 grid: 11 along the chord, 11 along the span."""
-import json, re, sys
+"""Mode shapes from the scanned tables in NASA TM 100492 (pages 9-32 of the PDF), read three times: two fresh OCR passes and the scan's own text layer, which then vote.
+The report labels its slope columns dz/dx and dz/dy, but the numbers only fit if they are rotations: the first is dz/dy, the second is -dz/dx.
+Joints form an 11 x 11 grid. Where readings disagree, the one that fits the neighbouring joints and slopes wins.
+A leading '-.' is a minus sign; a '-' with no point after it is a misread decimal point.
+Needs scratch/ocr, scratch/ocr2 and the PDF in ref/."""
+import json, re, subprocess
 import numpy as np
-L = open("ref/tm.txt", errors="replace").read().split("\n")
-def num(s):
-    s = s.replace(" ", "").replace("O", "0").replace("I", "1").replace("l", "1").replace("£", "E").replace("F_", "E").replace("F,", "E").replace("B+", "E+").replace("_", "").replace(",", "")
-    try: return float(s)
-    except ValueError: return None
-def joints():
-    root, tip, span = 21.96, 14.496, 30.0; le = 31.866 / 30.0; out = np.zeros((11, 11, 2)); frac = np.arange(11) / 10
-    for j in range(11):
-        y = 3.0 * j; c = root + (tip - root) * y / span; x = le * y + frac * c; x[5] = 10.75 + (39.5 - 10.75) * y / span; out[j, :, 0] = x; out[j, :, 1] = y
+root, tip, span, le = 21.96, 14.496, 30.0, 31.866 / 30
+XY = np.zeros((11, 11, 2))
+for j in range(11):
+    y = 3.0 * j; x = le * y + (root + (tip - root) * y / span) * np.arange(11) / 10; x[5] = 10.75 + 28.75 * y / span; XY[j, :, 0] = x; XY[j, :, 1] = y
+
+def value(tok):
+    m = re.search(r"(\d{3})\D{0,3}?([+-])(\d\d)$", tok)
+    return None if not m else (int(m[1]) / 1000 * 10.0 ** (int(m[3]) * (1 if m[2] == "+" else -1)))
+def signed(tok):
+    v = value(tok); return None if v is None else v * (-1 if re.match(r"[-+~—–]+\s*[.,]|[-+~—–]{2,}", tok) else 1)
+def readings(page):
+    """for each joint, up to three signed readings of z, dz/dx, dz/dy"""
+    out = {}
+    def add(j, t):
+        if len(t) >= 3 and 1 <= j <= 121: out.setdefault(j, []).append([signed(q) for q in t[-3:]])
+    for s in open(f"scratch/ocr/p-{page:02d}.png.txt"):
+        m = re.match(r"\s*(\d{1,3})(?=[\s.+-])(.*)", s.strip())
+        if m and s.count("*") < 3 and len(m[2].split()) == 5: add(int(m[1]), m[2].split())
+    txt = subprocess.run(["pdftotext", "-layout", "-f", str(page), "-l", str(page), "ref/tm100492.pdf", "-"], capture_output=True, text=True).stdout
+    for src in (open(f"scratch/ocr2/p-{page:02d}.png.txt").read(), txt):
+        for s in src.split("\n"):
+            m = re.match(r"\s*(\d{1,3})\s+(.*)", s)
+            if not m or s.count("*") >= 3: continue
+            r = re.sub(r"[•·]", ".", m[2]); r = re.sub(r"[OQ]", "0", re.sub(r"[IlL]", "1", r.replace("i", "1").replace("S", "5")))
+            t = re.findall(r"[-+~—–]*\s*[.,]?\s*\d\s?\d\s?\d[^\d+—–~-]{0,3}[~.,\s]*[-+—–~]+\s*\d\d", r)
+            t = [re.sub(r"[~—–]", "-", re.sub(r"\s", "", q)) for q in t]
+            t = [re.sub(r"(\d{3})\D*?([+-])-?(\d\d)$", r"\1E\2\3", q) for q in t]
+            if len(t) == 5: add(int(m[1]), t)
     return out
-XY = joints()
-def modes(start, end):
-    """rows of joint, x, y, z, dz/dx, dz/dy; three or more columns can be misread, so keep what parses"""
-    got, mode, freq = {}, None, {}
-    for s in L[start:end]:
-        m = re.search(r"\(\s*([a-f])\s*\)\s*Mode\s*([1-6])", s)
-        if m: mode = "abcdef".index(m[1]); f = re.search(r"=\s*([\d.]+)", s); freq[mode] = float(f[1]) if f else None
-        elif re.search(r"\(\s*([b-f])\s*\)", s) and "onc" not in s: pass
-        t = re.sub(r"(?<=[-.])\s+(?=[\d.O])", "", s.replace("*", " ")).split()
-        if mode is None or not t or not re.fullmatch(r"[\dIlO]{1,3}", t[0]): continue
-        j = num(t[0])
-        if j is None or not 1 <= j <= 121 or len(t) != 6: continue
-        got[mode, int(j)] = [num(v) for v in t[1:]]
-    return got, freq
-def repair(got, k):
-    """Fit a smooth surface through deflections and both slopes; readings far off it are misreads and take the surface's value."""
-    x, y = XY[..., 0].ravel(), XY[..., 1].ravel(); X = (x - 23) / 23; Y = y / 30
-    P = [(a, b) for a in range(6) for b in range(1, 8) if a + b <= 8] + [(a, 0) for a in range(5)]
-    f = lambda: np.column_stack([X ** a * Y ** b for a, b in P]); fx = np.column_stack([(a * X ** (a - 1) if a else 0 * X) * Y ** b / 23 for a, b in P]); fy = np.column_stack([X ** a * (b * Y ** (b - 1) if b else 0 * Y) / 30 for a, b in P])
-    v = np.full((121, 3), np.nan)
-    for j in range(1, 122):
-        r = got.get((k, j))
-        if r: v[j - 1] = [np.nan if q is None else q for q in r[2:5]]
-    A = np.vstack([f(), 4 * fx, 4 * fy]); b = np.concatenate([v[:, 0], 4 * v[:, 1], 4 * v[:, 2]]); ok = ~np.isnan(b); raw = ok.copy()
-    for _ in range(40):
-        c = np.linalg.lstsq(A[ok], b[ok], rcond=None)[0]; e = np.abs(A @ c - b); s = np.nanmedian(e[ok]) * 1.48; new = raw & (e < max(6 * s, .02 * np.nanmax(np.abs(b[ok]))))
-        if (new == ok).all(): break
-        ok = new
-    z = np.where(ok[:121], v[:, 0], (f() @ c)); return z, int(raw[:121].sum()), int((raw[:121] & ~ok[:121]).sum()), [round(float(q), 8) for q in c], float(np.sqrt(np.mean((A @ c - b)[ok] ** 2)))
+
+def neighbours(v, j, c):
+    """what the joints around j say its value should be: straight-line steps using the slopes at both ends"""
+    r, i = divmod(j, 11); q = []
+    for dr, di, sl in ((0, 1, 1), (0, -1, 1), (1, 0, 2), (-1, 0, 2)):
+        R, I = r + dr, i + di
+        if not (0 <= R < 11 and 0 <= I < 11): continue
+        n = 11 * R + I; d = XY[r, i] - XY[R, I]; mid = (v[1:, j] + v[1:, n]) / 2
+        if c == 0: q.append(v[0, n] - mid[1] * d[0] + mid[0] * d[1])
+        elif sl == 1: q.append(v[c, n])
+    if c and 0 < i < 10: q = [(v[c, j - 1] + v[c, j + 1]) / 2]
+    q = [x for x in q if x == x]; return np.median(q) if q else np.nan
+def mode(p1, p2):
+    got = {}
+    for p, keep in ((p1, range(1, 62)), (p2, range(62, 122))): got.update({k: v for k, v in readings(p).items() if k in keep})
+    v = np.full((3, 121), np.nan); cand = {}; votes = np.zeros((3, 121), int)
+    for j in range(121):
+        for c in range(3):
+            if 2 <= j <= 8: v[c, j] = 0; votes[c, j] = 9; continue      # clamped to the wall
+            q = [round(r[c], 8) for r in got.get(j + 1, []) if r[c] is not None and abs(r[c]) < 1e3]
+            if q: best = max(set(q), key=q.count); v[c, j] = best; votes[c, j] = q.count(best); cand[c, j] = sorted(set(q) | {-x for x in q})
+    n = int((votes[0] >= 2).sum()); scale = np.nanpercentile(np.abs(v), 95, axis=1); changed = set()
+    for _ in range(6):                                                    # unsure readings: take the candidate that agrees with the neighbours
+        for c in (1, 2, 0):
+            for j in range(121):
+                e = neighbours(v, j, c)
+                if e != e: continue
+                if votes[c, j] >= 2:                                      # an agreed reading only gives way to another reading that fits far better
+                    b = min(cand.get((c, j), [v[c, j]]), key=lambda x: abs(x - e))
+                    if abs(v[c, j] - e) > .25 * scale[c] and abs(b - e) < .2 * abs(v[c, j] - e): v[c, j] = b; changed.add((c, j))
+                    continue
+                q = cand.get((c, j), []); b = min(q, key=lambda x: abs(x - e)) if q else np.nan
+                new = b if q and abs(b - e) < max(.12 * scale[c], .15 * abs(e)) else e
+                if not (v[c, j] == new): v[c, j] = new; changed.add((c, j))
+    odd = [(j + 1, round(float(v[0, j]), 2), round(float(neighbours(v, j, 0)), 2)) for j in range(121) if not 1 <= j <= 9 and abs(v[0, j] - neighbours(v, j, 0)) > .05 * scale[0]]
+    return v, n, sum(c == 0 for c, _ in changed), odd
+def mass(Z, slugs):
+    """generalized mass of a mode for a solid wing whose thickness follows the airfoil: should be 1 in the report's units"""
+    n = 200; u = (np.arange(n) + .5) / n; th = np.interp(u, *zip(*[(0, 0), (.0125, .0098), (.025, .0133), (.05, .0184), (.1, .0252), (.2, .0338), (.3, .0382), (.4, .0399), (.5, .0390), (.6, .0350), (.7, .0288), (.8, .0206), (.9, .0108), (1, .0004)]))
+    X = (XY[..., 0].ravel() - 23) / 23; tot = m = 0
+    for j in range(n):
+        y = 30 * u[j]; c = root + (tip - root) * u[j]; zj = [np.interp(y, 3 * np.arange(11), Z.reshape(11, 11)[:, i]) for i in range(11)]; fr = np.arange(11) / 10; fr[5] = (10.75 + 28.75 * u[j] - le * y) / c; z = np.interp(u, fr, zj); dm = c * th * c; tot += dm.sum(); m += (dm * z * z).sum()
+    return m / tot * slugs / 12
 if __name__ == "__main__":
-    i3 = next(i for i, s in enumerate(L) if re.search(r"Table\s+3\.-\s+Calculated", s)); i4 = next(i for i, s in enumerate(L) if re.search(r"Table\s+4\.-\s+Calculated", s)); out = {}
-    for name, a, b in (("solid", i3, i4), ("weakened", i4, i4 + 900)):
-        got, freq = modes(a, b); print(name, freq); out[name] = dict(freq=freq, z=[])
-        for k in range(6):
-            z, n, bad, c, rms = repair(got, k); out[name]["z"].append([round(float(q), 5) for q in z]); Z = z.reshape(11, 11)
-            print(f"  mode {k+1}: read {n} of 121, replaced {bad}; root {np.round(Z[0], 2)[[0, 5, 10]]} tip {np.round(Z[10], 2)[[0, 5, 10]]} fit rms {rms:.3f}")
-    json.dump(out, open("ref/modes.json", "w"))
+    out = {"xy": XY.reshape(-1, 2).round(4).tolist()}
+    for name, first, slugs, fr in (("solid", 9, .14658, [14.1201, 50.9125, 68.9416, 122.2556, 160.5292]), ("weakened", 21, .12764, [9.5992, 38.1650, 48.3482, 91.5448, 118.1132])):
+        out[name] = dict(freq=fr, slugs=slugs, z=[], sx=[], sy=[]); print(name)
+        for k in range(5):
+            v, n, bad, odd = mode(first + 2 * k, first + 2 * k + 1); z = v[0]; out[name]["z"].append([round(float(q), 4) for q in z]); out[name]["sx"].append([round(float(-q), 5) for q in v[2]]); out[name]["sy"].append([round(float(q), 5) for q in v[1]]); Z = z.reshape(11, 11)
+            print(f"  mode {k+1}: two or more readings agree at {n}, settled by neighbours {bad}; generalized mass {mass(z, slugs):.3f}; tip {np.round(Z[10], 1)[[0, 5, 10]]}; still odd {odd}")
+    open("web/modes.js", "w").write("(typeof window === 'undefined' ? globalThis : window).MODES = " + json.dumps(out, separators=(",", ":")) + ";\n")
